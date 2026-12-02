@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Relatório técnico — BIRCH em data streams (Tema 1)</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 16mm 16mm; }
+  body { font-family: "Times New Roman", "Liberation Serif", serif; font-size: 10.5pt; line-height: 1.32; color: #111; margin: 0; }
+  h1 { font-size: 15pt; text-align: center; margin: 0 0 2pt; }
+  .autores { text-align: center; font-size: 9.5pt; margin-bottom: 8pt; color: #333; }
+  .resumo { font-size: 9.5pt; border-top: 0.6pt solid #888; border-bottom: 0.6pt solid #888; padding: 4pt 0; margin-bottom: 6pt; text-align: justify; }
+  h2 { font-size: 11.5pt; margin: 9pt 0 3pt; }
+  p { margin: 0 0 5pt; text-align: justify; }
+  .cols { column-count: 2; column-gap: 7mm; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.6pt; margin: 3pt 0 6pt; break-inside: avoid; }
+  th, td { border-bottom: 0.4pt solid #bbb; padding: 1.6pt 3pt; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { border-bottom: 0.8pt solid #333; border-top: 0.8pt solid #333; }
+  caption { caption-side: top; font-size: 8.8pt; text-align: left; margin-bottom: 2pt; font-weight: bold; }
+  figure { margin: 4pt 0 7pt; break-inside: avoid; }
+  figure img { width: 100%; }
+  figcaption { font-size: 8.6pt; color: #222; text-align: justify; }
+  .full { column-span: all; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.8pt; }
+  ul { margin: 0 0 5pt 14pt; padding: 0; }
+  li { margin-bottom: 2pt; text-align: justify; }
+  .ref { font-size: 8.8pt; }
+</style>
+</head>
+<body>
+
+<h1>BIRCH em data streams: implementação, validação e comparação com o k-means batch</h1>
+<div class="autores">Augusto Idalgo Costa (12411BSI361) · Pedro Henrique Salles (12421BSI244) · Matheus Palmiere Cunha Pereira (12411BSI309) · Rodrigo Martins Souza (12311BSI263)<br>FACOM32701 Ciência de Dados II, UFU, 2º sem. 2026 — Tema 1 — grupo <code>CDII-2s2026-T1-BIRCH</code></div>
+
+<div class="resumo"><b>Resumo.</b> Implementamos do zero, em Python/numpy, o BIRCH com CF-tree e interface <code>learn_one</code>/<code>predict_one</code>, e o avaliamos em um stream sintético com drift (40 mil objetos) e nos 100 mil primeiros objetos do Forest Covertype. A implementação reproduz exatamente o <code>sklearn.cluster.Birch</code> (ARI = 1,0 e mesmo número de subclusters em todas as janelas de 12 configurações). Contra o k-means batch na mesma janela, o BIRCH tem qualidade equivalente no sintético e, no Covertype, SSE 27% maior e silhueta 0,07 menor, com pureza praticamente igual; em troca, processa cada objeto uma única vez com 1,2 MB de memória na fase online, contra 23 MB do k-means sobre o stream inteiro. As complexidades teóricas foram confirmadas, e mostramos que a fase global (Ward) tem custo O(m²) de memória, que domina quando o limiar é pequeno.</div>
+
+<div class="cols">
+
+<h2>1. Introdução e pergunta central</h2>
+<p>Em um data stream cada objeto é visto uma única vez, a memória é limitada e a distribuição muda com o tempo. Algoritmos batch, como o k-means, exigem o conjunto inteiro na memória e várias passadas (cada iteração de Lloyd custa O(n·k·d)). O BIRCH [1] contorna isso resumindo os dados em <i>subclusters</i> descritos por vetores CF = (N, LS, SS), organizados numa árvore balanceada (CF-tree) cujo tamanho é controlado pelo limiar T, e não por n. A pergunta central é: <b>quanto de qualidade se perde, e quanto de memória e tempo se ganha, ao trocar o k-means batch pelo BIRCH? As propriedades teóricas se confirmam empiricamente?</b></p>
+
+<h2>2. Dados</h2>
+<p><b>Base real.</b> Forest Covertype (<code>fetch_covtype</code>): usamos os 100 mil primeiros objetos <i>na ordem original do arquivo</i>, que é a ordem de registro das células de 30 × 30 m e preserva a mudança de distribuição entre regiões (drift real). As 7 classes são desbalanceadas (22.026 / 66.751 / 2.160 / 2.160 / 2.583 / 2.160 / 2.160). Usamos só os 10 atributos contínuos (altitude, aspecto, declividade, distâncias e sombreamento); os 44 restantes são codificação one-hot de duas variáveis categóricas, em que a distância euclidiana não tem sentido. Não há valores faltantes nem objetos duplicados nesse recorte. <b>Base sintética.</b> Quatro gaussianas 2D cujos centros se deslocam linearmente ao longo do stream (drift gradual) e um quinto cluster que surge em t = 20.000 (evento abrupto), gerados por <code>facom_stream.py</code> com semente fixa. Impressões digitais SHA-256: sintético <code>2618b688615e8f1c</code>, Covertype <code>cc783ad8dd90bb30</code>.</p>
+
+<h2>3. Metodologia</h2>
+<p><b>Implementação.</b> O arquivo <code>birch.py</code> não usa nenhum algoritmo de agrupamento pronto. Cada CF guarda N, LS e SS (= Σ‖x‖²); centroide, raio R = √(SS/N − ‖LS/N‖²) e diâmetro são derivados do CF, e a aditividade permite atualizar o caminho na árvore em O(d). <code>learn_one</code> desce pelo centroide mais próximo; na folha o objeto é absorvido se o raio resultante for ≤ T, senão cria um subcluster; nós com mais de B entradas são divididos usando o par mais distante como sementes, e a divisão da raiz aumenta a altura. A fase global agrupa os centroides das folhas com Ward aglomerativo (implementado com vetor de vizinho mais próximo), e <code>predict_one</code> devolve o rótulo do subcluster mais próximo.</p>
+<p><b>Pré-processamento.</b> Normalização z-score incremental (Welford): cada objeto é padronizado com média e variância dos objetos vistos até ele, sem dados futuros. Comparada ao <code>StandardScaler</code> ajustado na base inteira, a qualidade quase não muda (Covertype: ARI 0,020 × 0,023; pureza 0,696 × 0,705), mas a versão incremental gera menos subclusters (1.797 × 2.515), porque nos primeiros objetos a variância estimada ainda é pequena. Métrica: <b>distância euclidiana</b>, a única em que o CF é aditivo e dá R e D em O(d); é também a que o k-means minimiza.</p>
+<p><b>Protocolo.</b> Janelas consecutivas de W = 4.000 (sintético) e 5.000 objetos (Covertype). Em cada janela: o BIRCH aprende os W objetos (modelo landmark, acumulando o histórico), roda a fase global com k = número de classes presentes na janela e rotula os objetos da janela; o k-means batch (<code>n_init=10</code>) é ajustado só na janela, com o mesmo k. Medimos ARI e pureza (externas), silhueta (amostra de 2.000) e a razão SSE<sub>BIRCH</sub>/SSE<sub>k-means</sub>, ambas calculadas sobre a partição da própria janela. Recursos: número de subclusters, pico de memória com <code>tracemalloc</code> (em execução separada, medindo a fase online e a global à parte) e objetos/s. W foi escolhido para ter ao menos 300 objetos por classe minoritária no Covertype e 10 a 20 pontos na série temporal.</p>
+
+<h2>4. Resultados</h2>
+<p><b>Experimento 1 — validação.</b> Rodamos a nossa versão e o <code>sklearn.cluster.Birch</code> (alimentado com <code>partial_fit</code> por janela e Ward na fase global) no mesmo stream. Em todas as janelas das 12 configurações (Tabela 1) o número de subclusters foi idêntico, o ARI entre os dois particionamentos foi 1,0 e a diferença de ARI contra as classes foi 0, dentro da tolerância de 0,02 que fixamos. A igualdade exata vem de reproduzirmos as mesmas regras: absorção pelo raio, desempate pela ordem e divisão pelo par mais distante. Diferenças só poderiam surgir em empates numéricos de distância, que não ocorreram.</p>
+
+<table>
+<caption>Tabela 1 — Validação contra sklearn.Birch (média do ARI por janela; mínimo do ARI entre versões).</caption>
+<tr><th>Base</th><th>T</th><th>B</th><th>ARI nosso</th><th>ARI sklearn</th><th>ARI entre</th></tr>
+<tr><td>Sintético</td><td>0,05</td><td>10 / 50</td><td>0,998 / 0,998</td><td>0,998 / 0,998</td><td>1,0</td></tr>
+<tr><td>Sintético</td><td>0,10</td><td>10 / 50</td><td>0,996 / 0,999</td><td>0,996 / 0,999</td><td>1,0</td></tr>
+<tr><td>Sintético</td><td>0,20</td><td>10 / 50</td><td>0,998 / 0,999</td><td>0,998 / 0,999</td><td>1,0</td></tr>
+<tr><td>Covertype</td><td>1,0</td><td>10 / 50</td><td>0,022 / 0,020</td><td>0,022 / 0,020</td><td>1,0</td></tr>
+<tr><td>Covertype</td><td>1,5</td><td>10 / 50</td><td>0,025 / 0,020</td><td>0,025 / 0,020</td><td>1,0</td></tr>
+<tr><td>Covertype</td><td>2,0</td><td>10 / 50</td><td>0,026 / 0,009</td><td>0,026 / 0,009</td><td>1,0</td></tr>
+</table>
+
+<p><b>BIRCH × k-means batch.</b> A Tabela 2 e a Figura 1 resumem as janelas (T = 0,1 no sintético e 1,0 no Covertype, B = 50).</p>
+
+<table>
+<caption>Tabela 2 — Média por janela e recursos (Covertype: 100 mil objetos).</caption>
+<tr><th>Base · método</th><th>ARI</th><th>Pureza</th><th>Silh.</th><th>SSE/SSE<sub>km</sub></th><th>Memória</th></tr>
+<tr><td>Sint. · BIRCH</td><td>0,999</td><td>1,000</td><td>0,789</td><td>1,002</td><td>0,16 MB</td></tr>
+<tr><td>Sint. · k-means</td><td>0,999</td><td>1,000</td><td>0,789</td><td>1</td><td>4,0 MB*</td></tr>
+<tr><td>Cov. · BIRCH</td><td>0,020</td><td>0,696</td><td>0,203</td><td>1,266</td><td>1,2 MB</td></tr>
+<tr><td>Cov. · k-means</td><td>0,035</td><td>0,700</td><td>0,269</td><td>1</td><td>23 MB*</td></tr>
+</table>
+<p style="font-size:8.6pt;">* k-means sobre o stream inteiro (dados + ajuste). BIRCH: pico da fase online.</p>
+
+</div>
+
+<figure class="full">
+<img src="../results/figs/birch_vs_kmeans_janelas.png" alt="Métricas por janela">
+<figcaption><b>Figura 1.</b> ARI, pureza, silhueta e razão de SSE por janela. Sintético (acima): o evento abrupto (linha pontilhada) reduz a silhueta dos dois métodos igualmente; nas janelas 7 e 9 o BIRCH fica ligeiramente abaixo, pois os subclusters antigos dos clusters que se deslocaram continuam no modelo landmark. Covertype (abaixo): pureza quase idêntica e SSE entre 1,03 e 1,95 vezes o do k-means.</figcaption>
+</figure>
+
+<div class="cols">
+
+<p><b>Experimento 2 — sensibilidade.</b> O limiar T é o parâmetro dominante (Tabela 3). No Covertype, subir T de 0,75 para 3,0 reduz os subclusters de 4.593 para 8 e a vazão sobe de 46 mil para 118 mil objetos/s. A razão de SSE piora de 1,23 para 1,47 até T = 2,0; com T = 3,0 há só 8 subclusters, quase um por cluster final, e a razão volta a 1,21 por acaso da geometria. No sintético, T ≤ 0,3 mantém ARI ≥ 0,998, mas T = 0,5 deixa 4 subclusters para 5 clusters reais e o ARI cai para 0,84: o limiar deve ser menor que a separação entre grupos. Variando B com T = 1,0, B = 5 gera árvore de altura 7 e 22 mil objetos/s; B = 100 gera altura 2 e 59 mil objetos/s; a qualidade praticamente não muda (pureza 0,695–0,698).</p>
+
+<table>
+<caption>Tabela 3 — Sensibilidade ao limiar (Covertype, B = 50).</caption>
+<tr><th>T</th><th>Subcl.</th><th>Altura</th><th>Mem. online</th><th>Mem. Ward</th><th>SSE/SSE<sub>km</sub></th><th>mil obj/s</th></tr>
+<tr><td>0,75</td><td>4.593</td><td>3</td><td>3,0 MB</td><td>162 MB</td><td>1,23</td><td>46</td></tr>
+<tr><td>1,0</td><td>1.797</td><td>3</td><td>1,2 MB</td><td>25 MB</td><td>1,27</td><td>55</td></tr>
+<tr><td>1,25</td><td>781</td><td>2</td><td>0,57 MB</td><td>4,9 MB</td><td>1,25</td><td>64</td></tr>
+<tr><td>1,5</td><td>367</td><td>2</td><td>0,29 MB</td><td>1,2 MB</td><td>1,32</td><td>64</td></tr>
+<tr><td>2,0</td><td>108</td><td>2</td><td>0,14 MB</td><td>0,13 MB</td><td>1,47</td><td>66</td></tr>
+<tr><td>3,0</td><td>8</td><td>1</td><td>0,01 MB</td><td>0,01 MB</td><td>1,21</td><td>118</td></tr>
+</table>
+
+</div>
+
+<figure class="full">
+<img src="../results/figs/complexidade.png" alt="Complexidade">
+<figcaption><b>Figura 2.</b> Covertype (T = 1,0, B = 50). Da esquerda para a direita: tempo por objeto (azul) e altura da árvore (vermelho); subclusters × objetos processados; pico de memória da fase online × m (linear); pico de memória da fase global × m (ajuste quadrático, R² = 0,9999). Pontos azuis: sintético; laranja: Covertype.</figcaption>
+</figure>
+
+<div class="cols">
+
+<h2>5. Discussão</h2>
+<p><b>Resposta à pergunta central.</b> No sintético, cujos clusters são esféricos e bem separados, o BIRCH não perde qualidade (ARI 0,999, SSE 0,2% acima do k-means). No Covertype a perda é moderada: SSE 27% maior e silhueta 0,20 × 0,27, com pureza praticamente igual (0,696 × 0,700). O ARI é baixo para os dois (0,02–0,035) porque as classes de cobertura vegetal não formam grupos compactos nos atributos contínuos; isso é uma limitação da base para métricas externas, e não do algoritmo. O ganho está na memória e no acesso aos dados: a fase online usa 1,2 MB e uma única passada, contra 23 MB do k-means, que precisa do stream inteiro e de várias passadas. Em tempo de relógio, o nosso BIRCH em Python puro (55 mil objetos/s na fase online, 1,8 s para 100 mil) é mais lento que o k-means compilado do scikit-learn sobre uma janela (0,03 s); a vantagem de tempo do BIRCH é assintótica (custo por objeto constante em n), e não de constante.</p>
+<p><b>A complexidade prevista se confirmou?</b> Sim. (i) O tempo por objeto é O(B·d·h): ficou estável em ~16 µs com altura 2 e subiu para ~22 µs quando a altura passou a 3 (Figura 2), sem crescer com n; e B grande reduz h e aumenta a vazão. (ii) O espaço da fase online é O(m·d), linear em m e independente de n: os subclusters saturam perto de 1.800 enquanto n chega a 100 mil. (iii) A fase global, que o artigo deixa em aberto, custa O(m²) em memória com Ward: medimos 8,06 bytes por par de subclusters (exatamente um float64 da matriz m × m, R² = 0,9999). Com T = 0,75, o Ward consome 162 MB, mais que o k-means inteiro: o limiar deve manter m pequeno o bastante para a fase global.</p>
+<p><b>Justificativas.</b> T = 1,0 no Covertype equilibra memória (m ≈ 1.800, Ward em 25 MB) e qualidade; T = 0,1 no sintético fica abaixo do desvio padrão dos clusters padronizados. B = 50 dá altura 3 e vazão próxima do máximo. As métricas externas (ARI, pureza) respondem ao rótulo verdadeiro, a silhueta e a razão de SSE medem a compacidade sem rótulo e comparam os dois métodos na mesma partição. W de 4–5 mil objetos garante amostra suficiente das classes minoritárias por janela.</p>
+
+<h2>6. Conclusões e limitações</h2>
+<p>O BIRCH implementado reproduz exatamente a biblioteca de referência e entrega qualidade próxima do k-means batch com memória limitada pelo limiar e uma única passada. Limitações do algoritmo: (a) o modelo é landmark, sem esquecimento, e não se adapta a drift (vimos isso nas janelas finais do sintético); (b) raio e diâmetro favorecem clusters esféricos; (c) o resultado depende da ordem de chegada e de T, que exige conhecer a escala dos dados; (d) a fase global com Ward é quadrática em m. Limitações dos dados e da avaliação: usamos só um prefixo de 100 mil objetos do Covertype e só os atributos contínuos; as classes não são separáveis por distância, o que deprime o ARI; e o tempo medido reflete Python puro. Como extensões, um decaimento nos CFs (como no CluStream/DenStream) trataria o drift, e um k-means ponderado pelos N dos CFs reduziria a fase global a O(m·k).</p>
+
+<h2>Referências</h2>
+<p class="ref">[1] T. Zhang, R. Ramakrishnan, M. Livny. BIRCH: an efficient data clustering method for very large databases. <i>Proc. ACM SIGMOD</i>, 1996, p. 103–114.<br>
+[2] F. Pedregosa et al. Scikit-learn: Machine Learning in Python. <i>JMLR</i> 12, 2011 (<code>sklearn.cluster.Birch</code>).<br>
+[3] J. A. Blackard, D. J. Dean. Comparative accuracies of artificial neural networks and discriminant analysis in predicting forest cover types from cartographic variables. <i>Computers and Electronics in Agriculture</i> 24(3), 1999.<br>
+[4] B. P. Welford. Note on a method for calculating corrected sums of squares and products. <i>Technometrics</i> 4(3), 1962.</p>
+
+</div>
+</body>
+</html>
