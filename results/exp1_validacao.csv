@@ -1,0 +1,13 @@
+base,T,B,subclusters_iguais,ari_sub_entre_min,ari_entre_min,dif_ari_max,ari_nosso,ari_lib,dentro_tol
+sintetico,0.05,10,True,1.0,1.0,0.0,0.998,0.998,True
+sintetico,0.05,50,True,1.0,1.0,0.0,0.9983,0.9983,True
+sintetico,0.1,10,True,1.0,1.0,0.0,0.9963,0.9963,True
+sintetico,0.1,50,True,1.0,1.0,0.0,0.9991,0.9991,True
+sintetico,0.2,10,True,1.0,1.0,0.0,0.9977,0.9977,True
+sintetico,0.2,50,True,1.0,1.0,0.0,0.9994,0.9994,True
+covertype,1.0,10,True,1.0,1.0,0.0,0.0219,0.0219,True
+covertype,1.0,50,True,1.0,1.0,0.0,0.02,0.02,True
+covertype,1.5,10,True,1.0,1.0,0.0,0.0247,0.0247,True
+covertype,1.5,50,True,1.0,1.0,0.0,0.0197,0.0197,True
+covertype,2.0,10,True,1.0,1.0,0.0,0.0264,0.0264,True
+covertype,2.0,50,True,1.0,1.0,0.0,0.0086,0.0086,True

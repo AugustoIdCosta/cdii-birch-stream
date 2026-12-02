@@ -1,0 +1,5 @@
+base,normalizacao,ari,pureza,silhueta,n_sub_final
+sintetico,incremental,0.999,1.0,0.789,245
+sintetico,StandardScaler global,0.998,0.999,0.789,300
+covertype,incremental,0.02,0.696,0.203,1797
+covertype,StandardScaler global,0.023,0.705,0.214,2515

@@ -1,0 +1,68 @@
+{
+  "impressao": {
+    "sintetico": "2618b688615e8f1c",
+    "covertype": "cc783ad8dd90bb30"
+  },
+  "birch_sintetico": {
+    "limiar": 0.1,
+    "B": 50,
+    "n_sub_final": 245,
+    "altura": 2,
+    "ari": 0.999064868500654,
+    "pureza": 0.999625,
+    "silhueta": 0.7890927975251374,
+    "obj_por_s": 64842.42531487036,
+    "tempo_online_s": 0.6168800720479339,
+    "tempo_global_s": 0.06906037803855725,
+    "modelo_KB": 21.375,
+    "razao_sse": 1.002011994416232,
+    "pico_mem_online_MB": 0.16352081298828125,
+    "pico_mem_global_MB": 0.48791027069091797,
+    "pico_mem_MB": 0.48791027069091797
+  },
+  "birch_covertype": {
+    "limiar": 1.0,
+    "B": 50,
+    "n_sub_final": 1797,
+    "altura": 3,
+    "ari": 0.01999416082089306,
+    "pureza": 0.6956700000000001,
+    "silhueta": 0.2026538561897183,
+    "obj_por_s": 54317.71627080542,
+    "tempo_online_s": 1.8410199630161515,
+    "tempo_global_s": 4.859771540999645,
+    "modelo_KB": 568.3046875,
+    "razao_sse": 1.2661165955915619,
+    "pico_mem_online_MB": 1.227569580078125,
+    "pico_mem_global_MB": 25.25995445251465,
+    "pico_mem_MB": 25.25995445251465
+  },
+  "kmeans_inteiro_sintetico": {
+    "tempo_s": 0.10265459801303223,
+    "pico_mem_MB": 4.041910171508789,
+    "dados_MB": 0.6103515625
+  },
+  "kmeans_inteiro_covertype": {
+    "tempo_s": 0.7922104610042879,
+    "pico_mem_MB": 22.953292846679688,
+    "dados_MB": 7.62939453125
+  },
+  "kmeans_janela_covertype": {
+    "ari": 0.0350574092531979,
+    "pureza": 0.6999400000000001,
+    "silhueta": 0.2686792101779222,
+    "tempo_s": 0.543281099977321
+  },
+  "kmeans_janela_sintetico": {
+    "ari": 0.9994426914685179,
+    "pureza": 0.999775,
+    "silhueta": 0.7893259887132886,
+    "tempo_s": 0.11210067401407287
+  },
+  "memoria_por_subcluster_KB": 0.686609134315536,
+  "r2_memoria": 0.873211357401295,
+  "bytes_por_par_global": 8.064515357668213,
+  "r2_memoria_global": 0.9999694067392105,
+  "us_por_obj_inicio": 16.206088406033814,
+  "us_por_obj_fim": 22.0681182021508
+}
